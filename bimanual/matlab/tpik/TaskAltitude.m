@@ -1,73 +1,73 @@
 classdef TaskAltitude < Task
-    %TASKALTITUDE Lower-bound inequality task for one arm's end-effector clearance.
+    %TASKTOOL Six-dimensional Cartesian pose task for one Panda tool.
     %
-    % Height is measured along world Z above the simulated surface at z = 0.
-    % The task is fully active at and below h_min, fades out through the buffer,
-    % and is inactive at and above h_min + buffer.
-    % Inspired form our original TaskAltitude (for implementation),
-    % and TaskTool template for structure
+    % The task is bound to one PandaArm when it is constructed. The arm identifier is retained only to embed the local [6x7] Jacobian in the correct half of the bimanual [6x14] Jacobian.
 
     properties
-        robot                    % PandaArm whose end-effector clearance is protected.
-        armID                    % "left" or "right"; selects the seven controlled joint columns.
-        feedbackGain = 3         % Converts height error into a vertical-velocity reference [1/s].
-        maxLinearVelocity = 0.2  % Maximum absolute vertical-velocity reference [m/s].
-        buffer = 0.1             % Width of the gradual activation interval [m].
-        h_min = 0.15             % Minimum end-effector clearance above the surface [m].
-        h                        % Latest clearance, evaluated by updateReference [m].
-        e3 = [0;0;1]             % World vertical unit vector.
+        robot                     % PandaArm whose tool pose and Jacobian define this task.
+        armID = ""                % "left" or "right"; selects the Jacobian columns in the bimanual control vector.
+        feedbackGain = 1           % Proportional gain converting Cartesian error into a velocity reference [1/s].
+        maxAngularVelocity = 0.3   % Maximum absolute angular-velocity component [rad/s].
+        maxLinearVelocity = 0.3    % Maximum absolute linear-velocity component [m/s].
+        h_min = 0.25               % Minimum altitude
+        delta = 0.1
     end
 
     methods
         function obj = TaskAltitude(robot, armID, taskName)
-            %TASKALTITUDE Bind the clearance objective to one arm.
+            %TASKTOOL Construct a tool task for one side of the bimanual system.
             %
             % Inputs:
             %   robot    - PandaArm controlled by this task.
-            %   armID    - "left" or "right"; determines the Jacobian column block.
-            %   taskName - Descriptive label used in plots and diagnostics.
+            %   armID    - String scalar equal to "left" or "right"; determines whether robot.wJt occupies columns 1:7 or 8:14 of obj.J.
+            %   taskName - Descriptive string used in plots and diagnostics.
+            if ~isa(robot, 'PandaArm')
+                error('TaskTool:InvalidRobot', 'robot must be a PandaArm handle.');
+            end
+            armID = string(armID);
+            if ~isscalar(armID) || ~any(armID == ["left", "right"])
+                error('TaskTool:InvalidArmID', 'armID must be either "left" or "right".');
+            end
             obj.robot = robot;
-            obj.armID = string(armID);
+            obj.armID = armID;
             obj.taskName = string(taskName);
         end
 
         function updateReference(obj)
-            %UPDATEREFERENCE Request bounded motion toward h_min + buffer.
+            %UPDATEREFERENCE Compute a bounded Cartesian feedback velocity.
             %
             % Output:
-            %   None. Updates obj.h and scalar obj.xdotbar, the desired world-Z velocity.
-            obj.h = obj.robot.wTe(3,4); % End-effector clearance above the surface at world z = 0
-            hdotbar = obj.feedbackGain*(obj.h_min+obj.buffer-obj.h);
-            obj.xdotbar = Saturate(hdotbar,obj.maxLinearVelocity);
+            %   None. Updates obj.xdotbar in [angular; linear] order, expressed in the world frame.
+            % CartesianError returns geometric errors. The feedback gain converts them into velocity references before angular and linear parts are bounded independently.
+            h = obj.robot.wTe(3,4);
+            obj.xdotbar = obj.feedbackGain * ((obj.h_min + obj.delta) - h);
+            obj.xdotbar = Saturate(obj.xdotbar, obj.maxLinearVelocity);
         end
 
         function updateJacobian(obj)
-            %UPDATEJACOBIAN Map the fourteen joint velocities to end-effector height rate.
+            %UPDATEJACOBIAN Embed the selected arm Jacobian in the fourteen-dimensional control space.
             %
             % Output:
-            %   None. Updates obj.J as a [1x14] row ordered as [left arm; right arm].
-            %
-            % The model configuration includes two gripper joints. Keep the first
-            % seven Jacobian columns and the linear-velocity rows (4:6), then
-            % rotate from base to world axes and select the vertical component.
+            %   None. Updates obj.J with columns ordered as [left arm; right arm].
+            % J = [0 0 0 0 0 1] * obj.robot.wJt;   Works only if the min
+            % altitude is for the tool
             configuration = [obj.robot.q' 0 0];
-            bJe = geometricJacobian(obj.robot.robotModel,configuration,'panda_link7');
+            bJe = geometricJacobian(obj.robot.robotModel, configuration, 'panda_link7');
             wRb = obj.robot.wTb(1:3,1:3);
-            Jh = obj.e3'*wRb*bJe(4:6,1:7); % World vertical velocity of the end effector
-
+            Ad = [wRb zeros(3);
+                   zeros(3) wRb];
+            J = [0 0 0 0 0 1] * Ad * bJe(:,1:7);   % Select only the last line
+            
             if obj.armID == "left"
-                obj.J = [Jh zeros(1,7)];
+                obj.J = [J zeros(1,7)];
             else
-                obj.J = [zeros(1,7) Jh];
+                obj.J = [zeros(1,7) J];
             end
         end
 
         function updateActivation(obj)
-            %UPDATEACTIVATION Smoothly activate the minimum-clearance inequality.
-            %
-            % Output:
-            %   None. Sets scalar obj.A in [0,1] using the latest obj.h.
-            obj.A = DecreasingBellShapedFunction(obj.h_min,obj.h_min+obj.buffer,0,1,obj.h);
+            
+            obj.A = DecreasingBellShapedFunction(obj.h_min, obj.h_min + obj.delta, 0, 1, obj.robot.wTe(3,4));
         end
     end
 end

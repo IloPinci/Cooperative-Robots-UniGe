@@ -25,7 +25,7 @@ rightArm = PandaArm(wTbRight);
 bimanualSystem = BimanualSim(dt, leftArm, rightArm, endTime);
 
 %% Define the object and individual tool goals
-objectPosition = [0.5; 0; 0.59];
+objectPosition = [0.5; 0.0; 0.59]; % 0.59
 objectOrientation = RPYToRotationMatrix(0, 0, 0);
 objectLength = 0.12;
 
@@ -47,11 +47,13 @@ rightArm.setObjectGoal(wTog);
 %% Define named actions as strict-priority task stacks
 minimumManipulability = 0.06;
 manipulabilityActivationThreshold = 0.07;
+leftAltitudeTask = TaskAltitude(leftArm, "left", "left altitude");
+rightAltitudeTask = TaskAltitude(rightArm, "right", "right altitude");
 leftManipulabilityTask = TaskManipulability(leftArm, "left", "left manipulability", minimumManipulability, manipulabilityActivationThreshold);
 rightManipulabilityTask = TaskManipulability(rightArm, "right", "right manipulability", minimumManipulability, manipulabilityActivationThreshold);
 leftToolTask = TaskTool(leftArm, "left", "left tool");
 rightToolTask = TaskTool(rightArm, "right", "right tool");
-goToObjectTasks = {leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};
+goToObjectTasks = {leftAltitudeTask, rightAltitudeTask, leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};
 
 actionManager = ActionManager(bimanualSystem);
 actionManager.addAction("go to object", goToObjectTasks);
@@ -84,6 +86,10 @@ for step = 1:bimanualSystem.maxSteps
 
     if mod(step, round(1/dt)) == 0
         fprintf('t = %.2f s\n', bimanualSystem.time);
+        fprintf('A = %0.2f\n', leftAltitudeTask.A);
+        fprintf('pos left: %.2f \n', leftArm.wTe(1:3,4));
+        fprintf('Tool left: %.2f \n', leftArm.wTt(1:3,4));
+
     end
     SlowdownToRealtime(dt);
 end

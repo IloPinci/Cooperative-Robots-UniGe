@@ -10,7 +10,7 @@ classdef TaskMinAltitude < Task
         maxLinearVelocity = 0.3    % Maximum absolute linear-velocity component [m/s].
 
         min_alt = 0.15
-        alt_delta = 0.01
+        alt_delta = 0.025
     end
 
     methods
@@ -39,7 +39,14 @@ classdef TaskMinAltitude < Task
             % Output:
             %   None. Updates obj.xdotbar in [angular; linear] order, expressed in the world frame.
             % CartesianError returns geometric errors. The feedback gain converts them into velocity references before angular and linear parts are bounded independently.
+            
+            % the document says ee but for me it doesn't make sense so here
+            % is if it was for the tool
+
+            %current_alt = obj.robot.wTt(3, 4) - obj.robot.wTb(3, 4);
             current_alt = obj.robot.wTe(3, 4) - obj.robot.wTb(3, 4);
+
+
             linear_error = (obj.min_alt + obj.alt_delta) - current_alt;
 
             obj.xdotbar = Saturate(obj.feedbackGain* linear_error, obj.maxLinearVelocity); 
@@ -53,6 +60,8 @@ classdef TaskMinAltitude < Task
             %   None. Updates obj.J with columns ordered as [left arm; right arm].
             
             % we want to control only the z altitude
+
+            %z_jacobian = obj.robot.wJt(6, :);
             z_jacobian = obj.robot.wJe(6, :);
 
 
@@ -68,6 +77,8 @@ classdef TaskMinAltitude < Task
 
             % because the base of an arm can be on the table while the
             % world frame can be under
+
+            %current_alt = obj.robot.wTt(3, 4) - obj.robot.wTb(3, 4);
             current_alt = obj.robot.wTe(3, 4) - obj.robot.wTb(3, 4);
 
             obj.A = DecreasingBellShapedFunction( ...

@@ -38,9 +38,12 @@ classdef TaskTool < Task
             %   None. Updates obj.xdotbar in [angular; linear] order, expressed in the world frame.
             % CartesianError returns geometric errors. The feedback gain converts them into velocity references before angular and linear parts are bounded independently.
             [angularError, linearError] = CartesianError(obj.robot.wTg, obj.robot.wTt);
+            
             obj.robot.orientationError = angularError;
             obj.robot.positionError = linearError;
+
             obj.xdotbar = obj.feedbackGain*[angularError; linearError];
+
             obj.xdotbar(1:3) = Saturate(obj.xdotbar(1:3), obj.maxAngularVelocity);
             obj.xdotbar(4:6) = Saturate(obj.xdotbar(4:6), obj.maxLinearVelocity);
         end

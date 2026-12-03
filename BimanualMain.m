@@ -18,9 +18,11 @@ dt = 0.005;
 endTime = 20;
 realRobot = false;
 
+action_switch_flag = 0;
+
 % Each PandaArm loads the common mechanical model from panda.mat. The two instances differ only through their fixed world-to-base transforms.
 wTbLeft = eye(4);
-wTbRight = [RPYToRotationMatrix(0, 0, pi), [1.0; -0.01; 0];
+wTbRight = [RPYToRotationMatrix(0, 0, pi), [1.06; -0.01; 0];
             0, 0, 0,                                    1];
 
 leftArm = PandaArm(wTbLeft);
@@ -31,10 +33,11 @@ bimanualSystem = BimanualSim(dt, leftArm, rightArm, endTime);
 %% Define the object and individual tool goals
 objectPosition = [0.5; 0; 0.59];
 objectOrientation = RPYToRotationMatrix(0, 0, 0);
+wTo_initial = [objectOrientation, objectPosition; 0, 0, 0, 1];
 object_length = 0.12;
 
 
-leftArmGoalPosition = [objectPosition(1) - object_length/2; objectPosition(2); 0];
+leftArmGoalPosition = [objectPosition(1) - object_length/2; objectPosition(2); objectPosition(3)];
 rightArmGoalPosition = [objectPosition(1) + object_length/2; objectPosition(2); objectPosition(3)];
 
 leftArmGoalOrientation = leftArm.wTt(1:3, 1:3) * RPYToRotationMatrix(0, deg2rad(30), 0);
@@ -60,21 +63,47 @@ rightManipulabilityTask = TaskManipulability(rightArm, "right", "right manipulab
 leftToolTask = TaskTool(leftArm, "left", "left tool");
 rightToolTask = TaskTool(rightArm, "right", "right tool");
 
-leftMinAlt = TaskMinAltitude(leftArm, "left", "left tool");
-rightMinAlt = TaskMinAltitude(rightArm, "right", "right tool");
+leftMinAlt = TaskMinAltitude(leftArm, "left", "left min altitude");
+rightMinAlt = TaskMinAltitude(rightArm, "right", "right min altitude");
 
-leftJointLimit = TaskJointLimit(leftArm, "left", "left tool");
-rightJointLimit = TaskJointLimit(rightArm, "right", "right tool");
+leftJointLimit = TaskJointLimit(leftArm, "left", "left joint limits");
+rightJointLimit = TaskJointLimit(rightArm, "right", "right joint limits");
 
-goToObjectTasks = {leftMinAlt, rightMinAlt, leftJointLimit, rightJointLimit, leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};
+leftSetZero = TaskSetZeroVel(leftArm, "left", "left set zero");
+rightSetZero = TaskSetZeroVel(rightArm, "right", "right set zero");
+
+rigidGraspTask = TaskRigidConstraint(leftArm, rightArm, "rigid grasp");
+
+% since the ridgid task is higher priority than this one if we move only
+% the left arm the right one will have to follow
+cooperativeTask = TaskCooperativeMovement(leftArm, "left", "move object");
+
+
+goToObjectTasks =    {leftMinAlt, rightMinAlt, leftJointLimit, rightJointLimit, ...
+    leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};
+
+moveTheObjectTasks = {rigidGraspTask, leftMinAlt, rightMinAlt, leftJointLimit, rightJointLimit, ...
+    cooperativeTask};
+
+stopTheMotionTasks = {leftMinAlt, rightMinAlt, leftJointLimit, rightJointLimit, ...
+    leftSetZero, rightSetZero};
+
+unified_list = {rigidGraspTask, leftMinAlt, rightMinAlt, leftJointLimit, rightJointLimit, ...
+    leftManipulabilityTask, rightManipulabilityTask,leftToolTask, rightToolTask, ...
+    cooperativeTask, leftSetZero, rightSetZero };
 
 actionManager = ActionManager(bimanualSystem);
+
 actionManager.addAction("go to object", goToObjectTasks);
+actionManager.addAction("move the object", moveTheObjectTasks);
+actionManager.addAction("stop the motion", stopTheMotionTasks);
+
 actionManager.setCurrentAction("go to object");
+
 
 %% Initialize communication and logging
 robotUDP = UDPInterface(realRobot);
-logger = SimulationLogger(bimanualSystem, goToObjectTasks);
+logger = SimulationLogger(bimanualSystem, unified_list);
 
 %% Run the closed-loop kinematic simulation
 tic
@@ -96,6 +125,37 @@ for step = 1:bimanualSystem.maxSteps
     % Send either velocity commands to the physical robots or joint positions to PyBullet, then store the completed sample.
     robotUDP.send(bimanualSystem.time, bimanualSystem);
     logger.update(bimanualSystem.time, bimanualSystem.loopCounter);
+
+
+    % the switching of the actions
+    if action_switch_flag == 0 && ...
+        norm(rightArm.orientationError) <= deg2rad(2) && ...
+        norm(rightArm.positionError) <= 0.01 && ...
+        norm(leftArm.positionError) <= 0.01 && ...
+        norm(leftArm.orientationError) <= deg2rad(2)
+        % we switch if the error is very small 
+
+        leftArm.connectObject(wTo_initial);
+        rightArm.connectObject(wTo_initial);
+
+        action_switch_flag = 1;
+        fprintf("Now we move the object\n")
+
+
+        actionManager.setCurrentAction("move the object");
+    end
+
+    
+    if action_switch_flag == 1 && ...
+        norm(leftArm.positionError_g) <= 0.01 && ...
+        norm(leftArm.orientationError_g) <= deg2rad(2)  
+
+        fprintf("Shutting down...\n")
+        action_switch_flag = 2;
+
+        actionManager.setCurrentAction("stop the motion");
+    end
+
 
     if mod(step, round(1/dt)) == 0
         fprintf('t = %.2f s\n', bimanualSystem.time);

@@ -7,23 +7,41 @@ classdef PandaArm < handle
 
     properties
         robotModel       % rigidBodyTree loaded from panda.mat.
+
         q                % [7x1] arm joint positions [rad].
         q_dot            % [7x1] arm joint velocities [rad/s].
-        wTb              % [4x4] fixed pose of the robot base with respect to the world frame.
+        q_dot_max        % [7x1] maximum absolute joint velocities used by the saturated iCAT recursion [rad/s].
+
         jlmin            % [7x1] lower joint limits [rad].
         jlmax            % [7x1] upper joint limits [rad].
-        q_dot_max        % [7x1] maximum absolute joint velocities used by the saturated iCAT recursion [rad/s].
-        bTe              % [4x4] end-effector pose with respect to the robot base.
+
+        wTb              % [4x4] fixed pose of the robot base with respect to the world frame.
         wTe              % [4x4] end-effector pose with respect to the world frame.
-        eTt              % [4x4] fixed tool pose with respect to the end effector.
         wTt              % [4x4] tool pose with respect to the world frame.
         wTg              % [4x4] desired tool pose with respect to the world frame.
         wTo              % [4x4] current object pose with respect to the world frame.
         wTog             % [4x4] desired object pose with respect to the world frame.
-        wJt              % [6x7] tool Jacobian expressed in world coordinates, ordered as [angular; linear].
+
+        bTe              % [4x4] end-effector pose with respect to the robot base.
+
+        tTo              % the pose of the object wrt to the arm tool (we update them in the main)
+        
+        eTt              % [4x4] fixed tool pose with respect to the end effector.
+        
         wJe              % the ee jacobian in the world frames
+        wJt              % [6x7] tool Jacobian expressed in world coordinates, ordered as [angular; linear].
+        wJo              % the jacobian of the attached object expressed on the world frame
+
         positionError    % [3x1] latest tool-position error expressed in the world frame [m].
         orientationError % [3x1] latest tool-orientation error expressed in the world frame [rad].
+
+        % the error from the tool to the goal after we have reached the
+        % object. We make them very high as an initial value so we don't go
+        % directly to the third phase. This value will be replaced by the
+        % proper one the moment we get the goal position for the object
+        positionError_g = 100
+        orientationError_g = 100   
+
     end
 
     methods
@@ -64,6 +82,9 @@ classdef PandaArm < handle
             obj.wTg = eye(4);
             obj.wTo = eye(4);
             obj.wTog = eye(4);
+            obj.tTo = eye(4);
+            obj.wJo = zeros(6, 7);
+
             obj.positionError = zeros(3,1);
             obj.orientationError = zeros(3,1);
 
@@ -103,9 +124,11 @@ classdef PandaArm < handle
             % Input/output:
             %   None. Updates obj.bTe, obj.wTe and obj.wTt in place.
             configuration = [obj.q' 0 0]; % panda.mat includes the two gripper joints after the seven arm joints.
+
             obj.bTe = getTransform(obj.robotModel, configuration, 'panda_link7');
             obj.wTe = obj.wTb*obj.bTe;
             obj.wTt = obj.wTe*obj.eTt;
+            obj.wTo = obj.wTt * obj.tTo;
         end
 
         function updateJacobian(obj)
@@ -113,13 +136,32 @@ classdef PandaArm < handle
             %
             % Input/output:
             %   None. Updates obj.wJt as a [6x7] matrix ordered as [angular velocity; linear velocity].
+            
+            % end effector jacobian
             configuration = [obj.q' 0 0];
             bJe = geometricJacobian(obj.robotModel, configuration, 'panda_link7');
             wRbBlock = [obj.wTb(1:3,1:3) zeros(3); zeros(3) obj.wTb(1:3,1:3)];
             obj.wJe = wRbBlock * bJe(:, 1:7);
             
-            
+            % tool jacobian
             obj.wJt = obj.computeToolJacobian(obj.q);
+
+            % object jacobian
+            r_t_o = obj.wTt(1:3, 1:3) * obj.tTo(1:3, 4);
+            Skew_t_o = [eye(3),          zeros(3);
+                        -skew(r_t_o),    eye(3)];
+
+            obj.wJo = Skew_t_o * obj.wJt;
+
+        end
+
+        function connectObject(obj, wTo_initial)
+            % to compute the transformation from the tool frames to the
+            % object
+            obj.tTo = obj.wTt \ wTo_initial;        % better then the inv
+
+            obj.updateTransform();
+            obj.updateJacobian();
         end
 
         function wJt = computeToolJacobian(obj, q)
@@ -149,6 +191,7 @@ classdef PandaArm < handle
         end
 
         function dJdq = computeJacobianDerivatives(obj, deltaQ)
+
             %COMPUTEJACOBIANDERIVATIVES Numerically differentiate the tool Jacobian with respect to every arm joint.
             %
             % Optional input:

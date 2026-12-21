@@ -42,6 +42,7 @@ leftArm.setObjectGoal(wTog);
 rightArm.setObjectGoal(wTog);
 
 %% Define named actions as strict-priority task stacks
+% Tasks
 leftJointLimitsTask = TaskJointLimits(leftArm, "left", "left joint limits");
 rightJointLimitsTask = TaskJointLimits(rightArm, "right", "right joint limits");
 
@@ -61,28 +62,37 @@ rightToolTask = TaskTool(rightArm, "right", "right tool");
 rigidGraspTask = TaskRigidGrasp(leftArm, rightArm, "rigid grasp");
 objectMotionTask = TaskObjectMotion(leftArm, "left", "object motion");
 
-goToObjectTasks = {leftJointLimitsTask, rightJointLimitsTask, ...
+% Actions
+goToObjectAction = {leftJointLimitsTask, rightJointLimitsTask, ...
     leftAltitudeTask, rightAltitudeTask, ...
     leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};
 
-moveObjectTasks = {rigidGraspTask, leftJointLimitsTask, rightJointLimitsTask, ...
+moveObjectAction = {rigidGraspTask, leftJointLimitsTask, rightJointLimitsTask, ...
     leftAltitudeTask, rightAltitudeTask, leftManipulabilityTask, rightManipulabilityTask, objectMotionTask};
 
-stopTasks = {leftAltitudeTask, rightAltitudeTask};
+stopAction = {leftAltitudeTask, rightAltitudeTask};
+
+unifiedList = {rigidGraspTask, leftJointLimitsTask, rightJointLimitsTask, leftAltitudeTask, ...
+    rightAltitudeTask, leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask, objectMotionTask};
 
 actionManager = ActionManager(bimanualSystem);
-actionManager.addAction("go to object", goToObjectTasks);
-actionManager.addAction("move object", moveObjectTasks);
-actionManager.addAction("stop", stopTasks);
-actionManager.setCurrentAction("go to object");
+actionManager.addAction("go_to_object", goToObjectAction);
+actionManager.addAction("move_object", moveObjectAction);
+actionManager.addAction("stop", stopAction);
+actionManager.addAction("unified_list", unifiedList)
+actionManager.setCurrentAction("go_to_object");
+
+% Compile smooth-change table
+actionManager.compileSmoothChange();
 
 %% Initialize communication and logging
 robotUDP = UDPInterface(realRobot);
-logger = SimulationLogger(bimanualSystem, goToObjectTasks);
+logger = SimulationLogger(bimanualSystem, goToObjectAction);
 
 %% Run the closed-loop kinematic simulation
 graspCaptured = false;
 missionComplete = false;
+changingAction = false;
 positionTolerance = 0.001;  % [m]
 orientationTolerance = 0.01; % [rad]
 tic
@@ -106,24 +116,47 @@ for step = 1:bimanualSystem.maxSteps
         [leftAngularError,leftLinearError] = CartesianError(leftArm.wTg,leftArm.wTt);
         [rightAngularError,rightLinearError] = CartesianError(rightArm.wTg,rightArm.wTt);
 
+        % Check if the goal is reached
         if norm(leftLinearError) < positionTolerance && norm(rightLinearError) < positionTolerance ...
-                && norm(leftAngularError) < orientationTolerance && norm(rightAngularError) < orientationTolerance
+                && norm(leftAngularError) < orientationTolerance && norm(rightAngularError) < orientationTolerance && ~changingAction
             leftArm.captureGrasp();
             rightArm.captureGrasp();
-            graspCaptured = true;
-            actionManager.setCurrentAction("move object");
-            fprintf('Grasp geometry captured at t = %.2f s\n',bimanualSystem.time);
+            changingAction = true;
+            startTime = bimanualSystem.time;
+        end
+
+        % Manage the smooth changing
+        if changingAction
+            Done = actionManager.SmoothActivation(bimanualSystem.time - startTime, 'go_to_object', 'move_object');
+            if Done
+                changingAction = false;
+                graspCaptured = true;
+                actionManager.setCurrentAction("move_object");
+                fprintf('Grasp geometry captured at t = %.2f s\n',bimanualSystem.time);
+            end
         end
     elseif ~missionComplete
         % Stop once both arms inferred object poses have reached the goal.
         [leftAngularError,leftLinearError] = CartesianError(leftArm.wTog,leftArm.wTo);
         [rightAngularError,rightLinearError] = CartesianError(rightArm.wTog,rightArm.wTo);
 
+        % Check if the goal is reached
         if norm(leftLinearError) < positionTolerance && norm(rightLinearError) < positionTolerance ...
-                && norm(leftAngularError) < orientationTolerance && norm(rightAngularError) < orientationTolerance
-            actionManager.setCurrentAction("stop");
-            missionComplete = true;
-            fprintf('Object goal reached; stopping at t = %.2f s\n',bimanualSystem.time);
+                && norm(leftAngularError) < orientationTolerance && norm(rightAngularError) < orientationTolerance && ~changingAction
+            changingAction = true;
+            startTime = bimanualSystem.time;
+        end
+
+        % Manage the smooth changing
+        if changingAction
+            Done = actionManager.SmoothActivation(bimanualSystem.time - startTime, 'move_object', 'stop');
+            if Done
+                changingAction = false;
+                disp("Smooth changing done");
+                actionManager.setCurrentAction("stop");
+                missionComplete = true;
+                fprintf('Object goal reached; stopping at t = %.2f s\n',bimanualSystem.time);
+            end
         end
     end
 
@@ -131,8 +164,12 @@ for step = 1:bimanualSystem.maxSteps
     robotUDP.send(bimanualSystem.time, bimanualSystem);
     logger.update(bimanualSystem.time, bimanualSystem.loopCounter);
 
-    if mod(step, round(1/dt)) == 0
+    if mod(step, round(0.5*1/dt)) == 0
         fprintf('t = %.2f s\n', bimanualSystem.time);
+        % fprintf('RG: ');
+        % disp(rigidGraspTask.A);
+        % fprintf('LT: ');
+        % disp(leftToolTask.A);
     end
     SlowdownToRealtime(dt);
 end

@@ -5,7 +5,6 @@ classdef TaskManipulability < Task
 
     properties
         robot                       % PandaArm whose manipulability is protected.
-        armID = ""                  % "left" or "right"; selects the gradient columns in the bimanual control vector.
         minimumManipulability       % Lower bound below which the task is fully active.
         activationThreshold         % Upper end of the activation interval; must exceed minimumManipulability.
         feedbackGain = 1            % Proportional gain converting manipulability error into a desired manipulability rate [1/s].
@@ -17,21 +16,16 @@ classdef TaskManipulability < Task
     end
 
     methods
-        function obj = TaskManipulability(robot, armID, taskName, minimumManipulability, activationThreshold)
+        function obj = TaskManipulability(robot, taskName, minimumManipulability, activationThreshold)
             %TASKMANIPULABILITY Construct a lower-bound manipulability task for one arm.
             %
             % Inputs:
             %   robot                 - PandaArm controlled by this task.
-            %   armID                 - String scalar equal to "left" or "right"; determines whether the local gradient occupies columns 1:7 or 8:14 of obj.J.
             %   taskName              - Descriptive string used in plots and diagnostics.
             %   minimumManipulability - Non-negative lower bound at which the task becomes fully active.
             %   activationThreshold   - Value above the lower bound at which the task becomes fully inactive.
             if ~isa(robot, 'PandaArm')
                 error('TaskManipulability:InvalidRobot', 'robot must be a PandaArm handle.');
-            end
-            armID = string(armID);
-            if ~isscalar(armID) || ~any(armID == ["left", "right"])
-                error('TaskManipulability:InvalidArmID', 'armID must be either "left" or "right".');
             end
             if ~isscalar(minimumManipulability) || ~isfinite(minimumManipulability) || minimumManipulability < 0
                 error('TaskManipulability:InvalidMinimum', 'minimumManipulability must be a finite, non-negative scalar.');
@@ -41,7 +35,6 @@ classdef TaskManipulability < Task
             end
 
             obj.robot = robot;
-            obj.armID = armID;
             obj.taskName = string(taskName);
             obj.minimumManipulability = minimumManipulability;
             obj.activationThreshold = activationThreshold;
@@ -64,11 +57,7 @@ classdef TaskManipulability < Task
             %
             % Output:
             %   None. Updates obj.J as a [1x14] row ordered as [left arm; right arm].
-            if obj.armID == "left"
-                obj.J = [obj.localManipulabilityJacobian zeros(1,7)];
-            else
-                obj.J = [zeros(1,7) obj.localManipulabilityJacobian];
-            end
+            obj.J = obj.localManipulabilityJacobian;
         end
 
         function updateActivation(obj)

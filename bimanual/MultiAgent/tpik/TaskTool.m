@@ -5,14 +5,13 @@ classdef TaskTool < Task
 
     properties
         robot                     % PandaArm whose tool pose and Jacobian define this task.
-        armID = ""                % "left" or "right"; selects the Jacobian columns in the bimanual control vector.
         feedbackGain = 1           % Proportional gain converting Cartesian error into a velocity reference [1/s].
         maxAngularVelocity = 0.3   % Maximum absolute angular-velocity component [rad/s].
         maxLinearVelocity = 0.3    % Maximum absolute linear-velocity component [m/s].
     end
 
     methods
-        function obj = TaskTool(robot, armID, taskName)
+        function obj = TaskTool(robot, taskName)
             %TASKTOOL Construct a tool task for one side of the bimanual system.
             %
             % Inputs:
@@ -21,10 +20,6 @@ classdef TaskTool < Task
             %   taskName - Descriptive string used in plots and diagnostics.
             if ~isa(robot, 'PandaArm')
                 error('TaskTool:InvalidRobot', 'robot must be a PandaArm handle.');
-            end
-            armID = string(armID);
-            if ~isscalar(armID) || ~any(armID == ["left", "right"])
-                error('TaskTool:InvalidArmID', 'armID must be either "left" or "right".');
             end
             obj.robot = robot;
             obj.armID = armID;
@@ -50,11 +45,7 @@ classdef TaskTool < Task
             %
             % Output:
             %   None. Updates obj.J with columns ordered as [left arm; right arm].
-            if obj.armID == "left"
-                obj.J = [obj.robot.wJt zeros(6,7)];
-            else
-                obj.J = [zeros(6,7) obj.robot.wJt];
-            end
+            obj.J = obj.robot.wJt;
         end
 
         function updateActivation(obj)

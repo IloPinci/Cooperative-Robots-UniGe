@@ -8,13 +8,12 @@ classdef TaskJointLimits < Task
 
     properties
         robot                 % PandaArm whose joint positions are protected.
-        armID                 % "left" or "right"; selects the seven controlled joint columns.
         feedbackGain = 3      % Converts joint-position error into a velocity reference [1/s].
         buffer = 0.1          % Safety interval inside each position limit [rad].
     end
 
     methods
-        function obj = TaskJointLimits(robot, armID, taskName)
+        function obj = TaskJointLimits(robot, taskName)
             %TASKJOINTLIMITS Bind the position-limit objective to one arm.
             %
             % Inputs:
@@ -22,7 +21,6 @@ classdef TaskJointLimits < Task
             %   armID    - "left" or "right"; determines the Jacobian column block.
             %   taskName - Descriptive label used in plots and diagnostics.
             obj.robot = robot;
-            obj.armID = string(armID);
             obj.taskName = string(taskName);
         end
 
@@ -52,11 +50,7 @@ classdef TaskJointLimits < Task
             %
             % Output:
             %   None. Updates obj.J as a [7x14] matrix ordered as [left arm; right arm].
-            if obj.armID == "left"
-                obj.J = [eye(7) zeros(7)];
-            else
-                obj.J = [zeros(7) eye(7)];
-            end
+            obj.J = eye(7);
         end
 
         function updateActivation(obj)

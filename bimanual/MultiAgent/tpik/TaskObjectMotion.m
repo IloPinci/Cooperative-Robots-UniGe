@@ -6,22 +6,19 @@ classdef TaskObjectMotion < Task
 
     properties
         robot                     % PandaArm used to represent the object pose.
-        armID                     % "left" or "right"; selects the Jacobian column block.
         feedbackGain = 1           % Converts object-pose error into a velocity reference [1/s].
         maxAngularVelocity = 0.3   % Maximum absolute angular-velocity component [rad/s].
         maxLinearVelocity = 0.3    % Maximum absolute linear-velocity component [m/s].
     end
 
     methods
-        function obj = TaskObjectMotion(robot, armID, taskName)
+        function obj = TaskObjectMotion(robot, taskName)
             %TASKOBJECTMOTION Bind object-motion control to one arm's object estimate.
             %
             % Inputs:
             %   robot    - PandaArm with its grasp transform captured before activation.
-            %   armID    - "left" or "right"; determines the Jacobian column block.
             %   taskName - Descriptive label used in plots and diagnostics.
             obj.robot = robot;
-            obj.armID = string(armID);
             obj.taskName = string(taskName);
         end
 
@@ -41,12 +38,7 @@ classdef TaskObjectMotion < Task
             %
             % Output:
             %   None. Updates [6x14] obj.J with columns ordered as [left arm; right arm].
-            wJo = obj.robot.computeObjectJacobian();
-            if obj.armID == "left"
-                obj.J = [wJo zeros(6,7)];
-            else
-                obj.J = [zeros(6,7) wJo];
-            end
+            obj.J = obj.robot.computeObjectJacobian();
         end
 
         function updateActivation(obj)

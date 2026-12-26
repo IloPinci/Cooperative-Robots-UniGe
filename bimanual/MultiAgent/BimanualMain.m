@@ -46,8 +46,8 @@ rightArm.setObjectGoal(wTog);
 leftJointLimitsTask = TaskJointLimits(leftArm, "left", "left joint limits");
 rightJointLimitsTask = TaskJointLimits(rightArm, "right", "right joint limits");
 
-leftAltitudeTask = TaskAltitude(leftArm, "left", "left altitude");
-rightAltitudeTask = TaskAltitude(rightArm, "right", "right altitude");
+leftAltitudeTask = TaskAltitude(leftArm, "left altitude");
+rightAltitudeTask = TaskAltitude(rightArm, "right altitude");
 
 minimumManipulability = 0.06;
 manipulabilityActivationThreshold = 0.07;

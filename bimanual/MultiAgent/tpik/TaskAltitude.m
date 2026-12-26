@@ -9,7 +9,6 @@ classdef TaskAltitude < Task
 
     properties
         robot                    % PandaArm whose end-effector clearance is protected.
-        armID                    % "left" or "right"; selects the seven controlled joint columns.
         feedbackGain = 3         % Converts height error into a vertical-velocity reference [1/s].
         maxLinearVelocity = 0.2  % Maximum absolute vertical-velocity reference [m/s].
         buffer = 0.1             % Width of the gradual activation interval [m].
@@ -19,7 +18,7 @@ classdef TaskAltitude < Task
     end
 
     methods
-        function obj = TaskAltitude(robot, armID, taskName)
+        function obj = TaskAltitude(robot, taskName)
             %TASKALTITUDE Bind the clearance objective to one arm.
             %
             % Inputs:
@@ -27,7 +26,6 @@ classdef TaskAltitude < Task
             %   armID    - "left" or "right"; determines the Jacobian column block.
             %   taskName - Descriptive label used in plots and diagnostics.
             obj.robot = robot;
-            obj.armID = string(armID);
             obj.taskName = string(taskName);
         end
 
@@ -53,13 +51,8 @@ classdef TaskAltitude < Task
             configuration = [obj.robot.q' 0 0];
             bJe = geometricJacobian(obj.robot.robotModel,configuration,'panda_link7');
             wRb = obj.robot.wTb(1:3,1:3);
-            Jh = obj.e3'*wRb*bJe(4:6,1:7); % World vertical velocity of the end effector
+            obj.J = obj.e3'*wRb*bJe(4:6,1:7); % World vertical velocity of the end effector
 
-            if obj.armID == "left"
-                obj.J = [Jh zeros(1,7)];
-            else
-                obj.J = [zeros(1,7) Jh];
-            end
         end
 
         function updateActivation(obj)

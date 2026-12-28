@@ -41,28 +41,27 @@ wTog = [RPYToRotationMatrix(0, 0, 0) [0.65; -0.35; 0.28]; 0 0 0 1];
 leftArm.setObjectGoal(wTog);
 rightArm.setObjectGoal(wTog);
 
-%% Define named actions as strict-priority task stacks
-% Tasks
-leftJointLimitsTask = TaskJointLimits(leftArm, "left", "left joint limits");
-rightJointLimitsTask = TaskJointLimits(rightArm, "right", "right joint limits");
+%% Define tasks
+leftJointLimitsTask = TaskJointLimits(leftArm, "left joint limits");
+rightJointLimitsTask = TaskJointLimits(rightArm, "right joint limits");
 
 leftAltitudeTask = TaskAltitude(leftArm, "left altitude");
 rightAltitudeTask = TaskAltitude(rightArm, "right altitude");
 
 minimumManipulability = 0.06;
 manipulabilityActivationThreshold = 0.07;
-leftManipulabilityTask = TaskManipulability(leftArm, "left", ... 
+leftManipulabilityTask = TaskManipulability(leftArm, ... 
     "left manipulability", minimumManipulability, manipulabilityActivationThreshold);
-rightManipulabilityTask = TaskManipulability(rightArm, "right", ...
+rightManipulabilityTask = TaskManipulability(rightArm, ...
     "right manipulability", minimumManipulability, manipulabilityActivationThreshold);
 
-leftToolTask = TaskTool(leftArm, "left", "left tool");
-rightToolTask = TaskTool(rightArm, "right", "right tool");
+leftToolTask = TaskTool(leftArm, "left tool");
+rightToolTask = TaskTool(rightArm, "right tool");
 
-rigidGraspTask = TaskRigidGrasp(leftArm, rightArm, "rigid grasp");
-objectMotionTask = TaskObjectMotion(leftArm, "left", "object motion");
+% rigidGraspTask = TaskRigidGrasp(leftArm, rightArm, "rigid grasp");
+leftObjectMotionTask = TaskObjectMotion(leftArm, "object motion");
 
-% Actions
+%%  Actions
 goToObjectAction = {leftJointLimitsTask, rightJointLimitsTask, ...
     leftAltitudeTask, rightAltitudeTask, ...
     leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};

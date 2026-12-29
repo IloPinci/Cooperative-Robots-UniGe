@@ -1,5 +1,5 @@
-classdef CostrainedVelocityTask < Task
-    %CostrainedVelocityTask: Constrain based on the cooperative velocity calculated
+classdef ConstrainedVelocityTask < Task
+    %ConstrainedVelocityTask: Constrain based on the cooperative velocity calculated
     properties
         robot                    % PandaArm whose end-effector clearance is protected.
         taskName
@@ -8,7 +8,7 @@ classdef CostrainedVelocityTask < Task
     end
 
     methods
-        function obj = CostrainedVelocityTask(robot, taskName)
+        function obj = ConstrainedVelocityTask(robot, taskName)
             %TASKALTITUDE Bind the clearance objective to one arm.
             %
             % Inputs:

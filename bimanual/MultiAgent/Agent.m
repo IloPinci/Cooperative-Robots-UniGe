@@ -1,8 +1,5 @@
 classdef Agent < handle
-    %TASK Abstract interface for one objective in the bimanual iCAT hierarchy.
-    %
-    % Every concrete task computes a reference rate xdotbar, a Jacobian J and an activation matrix A satisfying xdot = J*q_dot. For the bimanual system, q_dot is ordered as [left arm; right arm].
-
+    % Agent class that manege the policy of cooperation for each agent
     properties
         IdAgent = ""        % Id agent
         robot

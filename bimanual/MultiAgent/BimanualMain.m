@@ -19,6 +19,10 @@ wTbLeft = eye(4);
 wTbRight = [RPYToRotationMatrix(0,0,pi),[1.06;-0.01;0];0 0 0 1];
 leftArm = PandaArm(wTbLeft);
 rightArm = PandaArm(wTbRight);
+
+% Systems
+leftSystem = PandaSim(dt, leftArm, endTime);
+rightSystem = PandaSim(dt, rightArm, endTime);
 bimanualSystem = BimanualSim(dt, leftArm, rightArm, endTime);
 
 %% Define the object and individual tool goals
@@ -58,31 +62,53 @@ rightManipulabilityTask = TaskManipulability(rightArm, ...
 leftToolTask = TaskTool(leftArm, "left tool");
 rightToolTask = TaskTool(rightArm, "right tool");
 
+leftConstrainedVelocityTask = ConstrainedVelocityTask(leftArm, "left const vel");
+rightConstrainedVelocityTask = ConstrainedVelocityTask(rightArm, "right const vel");
+
 % rigidGraspTask = TaskRigidGrasp(leftArm, rightArm, "rigid grasp");
 leftObjectMotionTask = TaskObjectMotion(leftArm, "object motion");
+rightObjectMotionTask = TaskObjectMotion(rightArm, "object motion");
 
 %%  Actions
-goToObjectAction = {leftJointLimitsTask, rightJointLimitsTask, ...
-    leftAltitudeTask, rightAltitudeTask, ...
-    leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask};
+% Left agent
+leftGoToObjectAction = {leftJointLimitsTask,leftAltitudeTask,leftManipulabilityTask,leftToolTask};
+leftMoveObjectAction = {leftJointLimitsTask, leftAltitudeTask, leftManipulabilityTask, leftObjectMotionTask};
+leftMoveObjectCostrainedAction = {leftConstrainedVelocityTask, leftJointLimitsTask, leftAltitudeTask, leftManipulabilityTask, leftObjectMotionTask};
+leftStopAction = {leftAltitudeTask};
 
-moveObjectAction = {rigidGraspTask, leftJointLimitsTask, rightJointLimitsTask, ...
-    leftAltitudeTask, rightAltitudeTask, leftManipulabilityTask, rightManipulabilityTask, objectMotionTask};
+leftUnifiedList = {leftConstrainedVelocityTask, leftJointLimitsTask, leftAltitudeTask, leftManipulabilityTask, leftToolTask, leftObjectMotionTask};
 
-stopAction = {leftAltitudeTask, rightAltitudeTask};
+leftActionManager = ActionManager(leftSystem);
+leftActionManager.addAction("go_to_object", leftGoToObjectAction);
+leftActionManager.addAction("move_object", leftMoveObjectAction);
+leftActionManager.addAction("move_object_costrained", leftMoveObjectCostrainedAction);
+leftActionManager.addAction("stop", leftStopAction);
+leftActionManager.addAction("unified_list", leftUnifiedList)
+leftActionManager.setCurrentAction("go_to_object");
 
-unifiedList = {rigidGraspTask, leftJointLimitsTask, rightJointLimitsTask, leftAltitudeTask, ...
-    rightAltitudeTask, leftManipulabilityTask, rightManipulabilityTask, leftToolTask, rightToolTask, objectMotionTask};
+leftAgent = Agent(leftArm, "left");
 
-actionManager = ActionManager(bimanualSystem);
-actionManager.addAction("go_to_object", goToObjectAction);
-actionManager.addAction("move_object", moveObjectAction);
-actionManager.addAction("stop", stopAction);
-actionManager.addAction("unified_list", unifiedList)
-actionManager.setCurrentAction("go_to_object");
+% Right agent
+rightGoToObjectAction = {rightJointLimitsTask,rightAltitudeTask,rightManipulabilityTask,rightToolTask};
+rightMoveObjectAction = {rightJointLimitsTask, rightAltitudeTask, rightManipulabilityTask, rightObjectMotionTask};
+rightMoveObjectCostrainedAction = {rightConstrainedVelocityTask, rightJointLimitsTask, rightAltitudeTask, rightManipulabilityTask, rightObjectMotionTask};
+rightStopAction = {rightAltitudeTask};
+
+rightUnifiedList = {rightConstrainedVelocityTask, rightJointLimitsTask, rightAltitudeTask, rightManipulabilityTask, rightToolTask, rightObjectMotionTask};
+
+rightActionManager = ActionManager(rightSystem);
+rightActionManager.addAction("go_to_object", rightGoToObjectAction);
+rightActionManager.addAction("move_object", rightMoveObjectAction);
+rightActionManager.addAction("move_object_costrained", rightMoveObjectCostrainedAction);
+rightActionManager.addAction("stop", rightStopAction);
+rightActionManager.addAction("unified_list", rightUnifiedList)
+rightActionManager.setCurrentAction("go_to_object");
+
+rightAgent = Agent(rightArm, "right");
 
 % Compile smooth-change table
-actionManager.compileSmoothChange();
+leftActionManager.compileSmoothChange();
+rightActionManager.compileSmoothChange();
 
 %% Initialize communication and logging
 robotUDP = UDPInterface(realRobot);
@@ -105,10 +131,12 @@ for step = 1:bimanualSystem.maxSteps
     end
 
     % Update the active tasks and solve their strict-priority hierarchy.
-    q_dot = actionManager.computeICAT();
+    q_dot_left = leftActionManager.computeICAT();
+    q_dot_right = rightActionManager.computeICAT();
 
     % Integrate both arms and refresh their transforms and Jacobians.
-    bimanualSystem.step(q_dot);
+    leftSystem.step(q_dot);
+    rightSystem.step(q_dot);
 
     % Capture both fixed grasp transforms once the actual tool poses have arrived.
     if ~graspCaptured
@@ -157,6 +185,8 @@ for step = 1:bimanualSystem.maxSteps
                 fprintf('Object goal reached; stopping at t = %.2f s\n',bimanualSystem.time);
             end
         end
+
+
     end
 
     % Send either velocity commands to the physical robots or joint positions to PyBullet, then store the completed sample.

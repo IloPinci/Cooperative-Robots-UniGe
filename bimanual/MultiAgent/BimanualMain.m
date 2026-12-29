@@ -112,7 +112,7 @@ rightActionManager.compileSmoothChange();
 
 %% Initialize communication and logging
 robotUDP = UDPInterface(realRobot);
-logger = SimulationLogger(bimanualSystem, goToObjectAction);
+logger = SimulationLogger(bimanualSystem, leftGoToObjectAction);
 
 %% Run the closed-loop kinematic simulation
 graspCaptured = false;
@@ -135,8 +135,8 @@ for step = 1:bimanualSystem.maxSteps
     q_dot_right = rightActionManager.computeICAT();
 
     % Integrate both arms and refresh their transforms and Jacobians.
-    leftSystem.step(q_dot);
-    rightSystem.step(q_dot);
+    leftSystem.step(q_dot_left);
+    rightSystem.step(q_dot_right);
 
     % Capture both fixed grasp transforms once the actual tool poses have arrived.
     if ~graspCaptured
@@ -162,6 +162,9 @@ for step = 1:bimanualSystem.maxSteps
                 fprintf('Grasp geometry captured at t = %.2f s\n',bimanualSystem.time);
             end
         end
+
+        bimanualSystem.step([q_dot_left' q_dot_right']');
+
     elseif ~missionComplete
         % Stop once both arms inferred object poses have reached the goal.
         [leftAngularError,leftLinearError] = CartesianError(leftArm.wTog,leftArm.wTo);
@@ -186,7 +189,31 @@ for step = 1:bimanualSystem.maxSteps
             end
         end
 
+        % Communication between agents
+        [x_dot_left, H_left] = leftAgent(q_dot_left);
+        [x_dot_right, H_right] = rightAgent(q_dot_right);
+        leftAgent.ReadData(x_dot_right, H_right);
+        rightAgent.ReadData(x_dot_left, H_left);
 
+        % Compute the cooperative velocity
+        [x_dot_cap_left] = leftAgent.ComputeCoopVelocity();
+        [x_dot_cap_right] = rightAgent.ComputeCoopVelocity();
+        
+        leftConstrainedVelocityTask.setReference(x_dot_cap_left);
+        rightConstrainedVelocityTask.setReference(x_dot_cap_right);
+
+        % Change action with the constrained velocity on top
+        leftActionManager.setCurrentAction("move_object_costrained");
+        rightActionManager.setCurrentAction("move_object_costrained");
+        
+        [q_dot_coop_left] = leftActionManager.computeICAT();
+        [q_dot_coop_right] = rightActionManager.computeICAT();
+
+        bimanualSystem.step([q_dot_coop_left' q_dot_coop_right']');
+
+        % Change action without the constrained velocity on top
+        leftActionManager.setCurrentAction("move_object");
+        rightActionManager.setCurrentAction("move_object");
     end
 
     % Send either velocity commands to the physical robots or joint positions to PyBullet, then store the completed sample.

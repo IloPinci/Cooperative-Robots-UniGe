@@ -2,9 +2,7 @@ classdef ConstrainedVelocityTask < Task
     %ConstrainedVelocityTask: Constrain based on the cooperative velocity calculated
     properties
         robot                    % PandaArm whose end-effector clearance is protected.
-        taskName
         x_dot_bar
-        A
     end
 
     methods
@@ -19,7 +17,7 @@ classdef ConstrainedVelocityTask < Task
         end
 
         function setReference(obj, x_dot_tilde)     % set the velocity calculated
-            obj.x_dot_bar_target = x_dot_tilde(:);
+            obj.x_dot_bar_target = x_dot_tilde;
         end
 
         function updateReference(obj)

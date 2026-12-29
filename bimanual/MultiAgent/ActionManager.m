@@ -31,7 +31,7 @@ classdef ActionManager < handle
     end
 
     methods
-        function obj = ActionManager(bimanualSystem)
+        function obj = ActionManager(PandaSystem)
             %ACTIONMANAGER Construct an empty action library for a bimanual system.
             %
             % Input:
@@ -39,15 +39,24 @@ classdef ActionManager < handle
             %
             % Output:
             %   obj - Initialized ActionManager with no active action.
+            % obj.actions = configureDictionary("string", "cell");
+            % obj.dof = numel(bimanualSystem.leftArm.q) + numel(bimanualSystem.rightArm.q);
+            % 
+            % leftMax = bimanualSystem.leftArm.q_dot_max(:);
+            % rightMax = bimanualSystem.rightArm.q_dot_max(:);
+            % if numel(leftMax) ~= numel(bimanualSystem.leftArm.q) || numel(rightMax) ~= numel(bimanualSystem.rightArm.q) || any(~isfinite([leftMax; rightMax])) || any([leftMax; rightMax] < 0)
+            %     error('ActionManager:InvalidVelocityLimits', 'Each PandaArm must provide one finite, non-negative q_dot_max value for every joint.');
+            % end
+            % obj.satMax = [leftMax; rightMax];
+            % obj.satMin = -obj.satMax;
             obj.actions = configureDictionary("string", "cell");
-            obj.dof = numel(bimanualSystem.leftArm.q) + numel(bimanualSystem.rightArm.q);
+            obj.dof = numel(PandaSystem.PandaArm.q);
 
-            leftMax = bimanualSystem.leftArm.q_dot_max(:);
-            rightMax = bimanualSystem.rightArm.q_dot_max(:);
-            if numel(leftMax) ~= numel(bimanualSystem.leftArm.q) || numel(rightMax) ~= numel(bimanualSystem.rightArm.q) || any(~isfinite([leftMax; rightMax])) || any([leftMax; rightMax] < 0)
+            Max = PandaSystem.PandaArm.q_dot_max(:);
+            if numel(Max) ~= numel(PandaSystem.PandaArm.q) || any(~isfinite(Max)) || any(Max < 0)
                 error('ActionManager:InvalidVelocityLimits', 'Each PandaArm must provide one finite, non-negative q_dot_max value for every joint.');
             end
-            obj.satMax = [leftMax; rightMax];
+            obj.satMax = Max;
             obj.satMin = -obj.satMax;
         end
 
@@ -83,10 +92,9 @@ classdef ActionManager < handle
             %COMPUTEICAT Compute arm and vehicle velocity references.
             %
             % Input:
-            %   robot - UvmsModel containing the current state, transforms, goals and sensor data used by the active tasks.
+            %   robot - PandaArm containing the current state, transforms, goals and sensor data used by the active tasks.
             %
             % Outputs:
-            %   v_nu - [dofVehicle x 1] vehicle velocity expressed in the vehicle frame.
             %   q_dot - [dofArm x 1] manipulator joint velocity [rad/s].
             %
             % Each task first updates its reference rate xdotbar, Jacobian J and activation matrix A. The iCAT recursion then processes the tasks in priority order while preserving higher-priority motion.

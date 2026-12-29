@@ -22,7 +22,6 @@ classdef TaskTool < Task
                 error('TaskTool:InvalidRobot', 'robot must be a PandaArm handle.');
             end
             obj.robot = robot;
-            obj.armID = armID;
             obj.taskName = string(taskName);
         end
 

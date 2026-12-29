@@ -3,10 +3,10 @@ classdef Agent < handle
     properties
         IdAgent = ""        % Id agent
         robot
-        feedbackGain = 3
-        maxAngularVelocity = 0.2
-        maxLinearVelocity = 0.2
-        mu_0 = 0.2
+        feedbackGain = 1
+        maxAngularVelocity = 0.3
+        maxLinearVelocity = 0.3
+        mu_0 = 0.1
         x_dot_bar           % Reference trajectory
         x_dot_i             % x_dot_t of this agent              
         x_dot_j             % x_dot_t of the other agent
@@ -21,8 +21,9 @@ classdef Agent < handle
         end
 
         function [x_dot_t, H] = GetData(obj, y_dot)     % Reconstitutes the values for the other agent 
-            x_dot_t = obj.robot.J * y_dot;
-            H = obj.robot.J * pinv(obj.robot.J);
+            J = obj.robot.computeObjectJacobian();
+            x_dot_t = J * y_dot;
+            H = J * pinv(J);
 
             obj.x_dot_i = x_dot_t;
             obj.H_i = H;
@@ -43,8 +44,8 @@ classdef Agent < handle
 
             C = [obj.H_i -obj.H_j];
 
-            x_dot_tilde = H_ij*(eye(6)*pinv(C)*C)*[x_dot_cap' x_dot_cap']'; 
-
+            z = H_ij * (eye(12) - pinv(C)*C) *[x_dot_cap' x_dot_cap']'; 
+            x_dot_tilde = z(1:6);
         end
 
         function GenerateReference(obj)

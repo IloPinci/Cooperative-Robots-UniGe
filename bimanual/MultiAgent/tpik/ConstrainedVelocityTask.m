@@ -2,7 +2,7 @@ classdef ConstrainedVelocityTask < Task
     %ConstrainedVelocityTask: Constrain based on the cooperative velocity calculated
     properties
         robot                    % PandaArm whose end-effector clearance is protected.
-        x_dot_bar
+        x_dot_bar_target = zeros(6,1)
     end
 
     methods
@@ -21,11 +21,11 @@ classdef ConstrainedVelocityTask < Task
         end
 
         function updateReference(obj)
-            obj.x_dot_bar = obj.x_dot_bar_target;
+            obj.xdotbar = obj.x_dot_bar_target;
         end
 
         function updateJacobian(obj)
-            obj.J = obj.robot.J;
+            obj.J = obj.robot.computeObjectJacobian();
         end
 
         function updateActivation(obj)

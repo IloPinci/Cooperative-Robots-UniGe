@@ -41,7 +41,7 @@ leftArm.setGoal(objectPosition,objectOrientation,leftGoalPosition,leftGoalOrient
 rightArm.setGoal(objectPosition,objectOrientation,rightGoalPosition,rightGoalOrientation);
 
 % The cooperative-motion object goal is stored now for tasks introduced in the following exercise phases.
-wTog = [RPYToRotationMatrix(0, 0, 0) [0.65; -0.35; 0.28]; 0 0 0 1];
+wTog = [RPYToRotationMatrix(0, 0, 0) [0.6; 0.4; 0.48]; 0 0 0 1];
 leftArm.setObjectGoal(wTog);
 rightArm.setObjectGoal(wTog);
 
@@ -88,6 +88,10 @@ leftActionManager.setCurrentAction("go_to_object");
 
 leftAgent = Agent(leftArm, "left");
 
+leftPlanner = ActionManager(leftSystem);
+leftPlanner.addAction("move_object", leftMoveObjectAction);
+leftPlanner.setCurrentAction("move_object");
+
 % Right agent
 rightGoToObjectAction = {rightJointLimitsTask,rightAltitudeTask,rightManipulabilityTask,rightToolTask};
 rightMoveObjectAction = {rightJointLimitsTask, rightAltitudeTask, rightManipulabilityTask, rightObjectMotionTask};
@@ -106,6 +110,10 @@ rightActionManager.setCurrentAction("go_to_object");
 
 rightAgent = Agent(rightArm, "right");
 
+rightPlanner = ActionManager(rightSystem);
+rightPlanner.addAction("move_object", rightMoveObjectAction);
+rightPlanner.setCurrentAction("move_object");
+
 % Compile smooth-change table
 leftActionManager.compileSmoothChange();
 rightActionManager.compileSmoothChange();
@@ -115,11 +123,8 @@ robotUDP = UDPInterface(realRobot);
 logger = SimulationLogger(bimanualSystem, leftGoToObjectAction);
 
 %% Run the closed-loop kinematic simulation
-graspCaptured = false;
-missionComplete = false;
-changingAction = false;
-positionTolerance = 0.001;  % [m]
-orientationTolerance = 0.01; % [rad]
+phase = "approach";
+
 tic
 for step = 1:bimanualSystem.maxSteps
     % In real-robot mode, replace the simulated configuration with the latest measurements before computing the new reference.
@@ -130,91 +135,57 @@ for step = 1:bimanualSystem.maxSteps
         bimanualSystem.updateKinematics();
     end
 
-    % Update the active tasks and solve their strict-priority hierarchy.
-    q_dot_left = leftActionManager.computeICAT();
-    q_dot_right = rightActionManager.computeICAT();
+    t = bimanualSystem.time;
 
-    % Integrate both arms and refresh their transforms and Jacobians.
-    leftSystem.step(q_dot_left);
-    rightSystem.step(q_dot_right);
+    % Phase changes
+    if phase == "approach" && reached(leftArm.wTg, leftArm.wTt) && reached(rightArm.wTg, rightArm.wTt)
+        leftArm.captureGrasp();
+        rightArm.captureGrasp();
+        startTime = t;
+        phase = "grasping";
+        fprintf('grasping at t = %.2f s\n', t);
+    elseif phase == "move" && reached(leftArm.wTog, leftArm.wTo) && reached(rightArm.wTog, rightArm.wTo)
+        startTime = t;
+        phase = "stopping";
+        fprintf('stopping at t = %.2f s\n', t);
+    end
 
-    % Capture both fixed grasp transforms once the actual tool poses have arrived.
-    if ~graspCaptured
-        [leftAngularError,leftLinearError] = CartesianError(leftArm.wTg,leftArm.wTt);
-        [rightAngularError,rightLinearError] = CartesianError(rightArm.wTg,rightArm.wTt);
-
-        % Check if the goal is reached
-        if norm(leftLinearError) < positionTolerance && norm(rightLinearError) < positionTolerance ...
-                && norm(leftAngularError) < orientationTolerance && norm(rightAngularError) < orientationTolerance && ~changingAction
-            leftArm.captureGrasp();
-            rightArm.captureGrasp();
-            changingAction = true;
-            startTime = bimanualSystem.time;
+    % Smoothing change between actions
+    if phase == "grasping"
+        doneL = leftActionManager.SmoothActivation(t - startTime, 'go_to_object', 'move_object_costrained');
+        doneR = rightActionManager.SmoothActivation(t - startTime, 'go_to_object', 'move_object_costrained');
+        if doneL && doneR
+            phase = "move";
+            fprintf('move at t = %.2f s\n', t);
         end
-
-        % Manage the smooth changing
-        if changingAction
-            Done = actionManager.SmoothActivation(bimanualSystem.time - startTime, 'go_to_object', 'move_object');
-            if Done
-                changingAction = false;
-                graspCaptured = true;
-                actionManager.setCurrentAction("move_object");
-                fprintf('Grasp geometry captured at t = %.2f s\n',bimanualSystem.time);
-            end
+    elseif phase == "stopping"
+        doneL = leftActionManager.SmoothActivation(t - startTime, 'move_object_costrained', 'stop');
+        doneR = rightActionManager.SmoothActivation(t - startTime, 'move_object_costrained', 'stop');
+        if doneL && doneR
+            phase = "done";
+            fprintf('done at t = %.2f s\n', t);
         end
+    end
 
-        bimanualSystem.step([q_dot_left' q_dot_right']');
-
-    elseif ~missionComplete
-        % Stop once both arms inferred object poses have reached the goal.
-        [leftAngularError,leftLinearError] = CartesianError(leftArm.wTog,leftArm.wTo);
-        [rightAngularError,rightLinearError] = CartesianError(rightArm.wTog,rightArm.wTo);
-
-        % Check if the goal is reached
-        if norm(leftLinearError) < positionTolerance && norm(rightLinearError) < positionTolerance ...
-                && norm(leftAngularError) < orientationTolerance && norm(rightAngularError) < orientationTolerance && ~changingAction
-            changingAction = true;
-            startTime = bimanualSystem.time;
-        end
-
-        % Manage the smooth changing
-        if changingAction
-            Done = actionManager.SmoothActivation(bimanualSystem.time - startTime, 'move_object', 'stop');
-            if Done
-                changingAction = false;
-                disp("Smooth changing done");
-                actionManager.setCurrentAction("stop");
-                missionComplete = true;
-                fprintf('Object goal reached; stopping at t = %.2f s\n',bimanualSystem.time);
-            end
-        end
-
+    if any(phase == ["move" "stopping"])
+        leftAgent.GenerateReference();
+        rightAgent.GenerateReference();
+        % Update the active tasks and solve their strict-priority hierarchy.
+        q_dot_left  = leftPlanner.computeICAT();
+        q_dot_right = rightPlanner.computeICAT();
         % Communication between agents
-        [x_dot_left, H_left] = leftAgent(q_dot_left);
-        [x_dot_right, H_right] = rightAgent(q_dot_right);
+        [x_dot_left, H_left]   = leftAgent.GetData(q_dot_left);
+        [x_dot_right, H_right] = rightAgent.GetData(q_dot_right);
         leftAgent.ReadData(x_dot_right, H_right);
         rightAgent.ReadData(x_dot_left, H_left);
 
-        % Compute the cooperative velocity
-        [x_dot_cap_left] = leftAgent.ComputeCoopVelocity();
-        [x_dot_cap_right] = rightAgent.ComputeCoopVelocity();
-        
-        leftConstrainedVelocityTask.setReference(x_dot_cap_left);
-        rightConstrainedVelocityTask.setReference(x_dot_cap_right);
-
-        % Change action with the constrained velocity on top
-        leftActionManager.setCurrentAction("move_object_costrained");
-        rightActionManager.setCurrentAction("move_object_costrained");
-        
-        [q_dot_coop_left] = leftActionManager.computeICAT();
-        [q_dot_coop_right] = rightActionManager.computeICAT();
-
-        bimanualSystem.step([q_dot_coop_left' q_dot_coop_right']');
-
-        % Change action without the constrained velocity on top
-        leftActionManager.setCurrentAction("move_object");
-        rightActionManager.setCurrentAction("move_object");
+        leftConstrainedVelocityTask.setReference(leftAgent.ComputeCoopVelocity());
+        rightConstrainedVelocityTask.setReference(rightAgent.ComputeCoopVelocity());
     end
+
+    % Update both arms
+    bimanualSystem.step([leftActionManager.computeICAT(); rightActionManager.computeICAT()]);
+
 
     % Send either velocity commands to the physical robots or joint positions to PyBullet, then store the completed sample.
     robotUDP.send(bimanualSystem.time, bimanualSystem);
@@ -226,6 +197,12 @@ for step = 1:bimanualSystem.maxSteps
         % disp(rigidGraspTask.A);
         % fprintf('LT: ');
         % disp(leftToolTask.A);
+        if any(phase == ["move" "stopping"])
+            [~, l] = CartesianError(leftArm.wTog, leftArm.wTo);
+            fprintf('err %.3f | wanted %.3f | left %.3f | right %.3f | agreed %.3f\n', norm(l), ...
+                norm(leftAgent.x_dot_bar(4:6)), norm(leftAgent.x_dot_i(4:6)), ...
+                norm(leftAgent.x_dot_j(4:6)), norm(leftConstrainedVelocityTask.xdotbar(4:6)));
+        end
     end
     SlowdownToRealtime(dt);
 end
@@ -233,4 +210,9 @@ end
 %% Review results and release communication resources
 logger.plotAll();
 delete(robotUDP);
+end
+
+function ok = reached(goal, pose)
+    [angErr, linErr] = CartesianError(goal, pose);
+    ok = norm(linErr) < 0.001 && norm(angErr) < 0.01;
 end

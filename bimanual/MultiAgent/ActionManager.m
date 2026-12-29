@@ -218,8 +218,8 @@ classdef ActionManager < handle
             vec = obj.ActivationTable{previous} - 2 * obj.ActivationTable{new};
 
             for i = 1:length(vec)   % For each task in the unified list
-                if (strcmp(unified{i}.taskName, "rigid grasp"))          % If the task is the rigid constraint
-                    obj.ActivationFunction(i) = obj.ActivationTable{new}(i);        % No smooth change
+                if isa(unified{i}, 'ConstrainedVelocityTask')                   % If the task is the rigid constraint
+                    obj.ActivationFunction(i) = max(obj.ActivationTable{previous}(i), obj.ActivationTable{new}(i));        % No smooth change
                 else
                     switch vec(i)
                         case 0          % 00
